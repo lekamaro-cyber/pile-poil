@@ -4,25 +4,34 @@ import * as THREE from 'three';
 import { BALL } from '../config.js';
 import { canvasTexture } from '../engine/geometry.js';
 
+// Texture du ballon (projection en latitude-longitude) : panneaux à cinq côtés répartis sur toute la sphère
+// (positions d'un icosaèdre) et bande orange, la signature du ballon du jeu
 function ballTexture() {
-  return canvasTexture(256, 128, (g, w, h) => {
-    g.fillStyle = '#F7F7F2';
+  return canvasTexture(1024, 512, (g, w, h) => {
+    g.fillStyle = '#F5F5F0';
     g.fillRect(0, 0, w, h);
-    g.fillStyle = '#1B2A4A';  // panneaux sombres
-    const spots = [[32, 22], [96, 22], [160, 22], [224, 22], [0, 64], [64, 64], [128, 64], [192, 64], [256, 64],
-      [32, 106], [96, 106], [160, 106], [224, 106]];
-    for (const [x, y] of spots) {
-      g.beginPath();
-      for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
-        g.lineTo(x + Math.cos(a) * 13, y + Math.sin(a) * 11);
+    const t = (1 + Math.sqrt(5)) / 2;
+    const verts = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]];
+    const toUV = (x, y, z) => {
+      const L = Math.hypot(x, y, z);
+      return [((Math.atan2(z, x) / (2 * Math.PI)) + 0.5) * w, (Math.acos(y / L) / Math.PI) * h];
+    };
+    for (const [x, y, z] of verts) {
+      const [u, v] = toUV(x, y, z), lat = Math.abs(v / h - 0.5) * Math.PI;
+      const sx = 34 / Math.max(0.25, Math.cos(lat)), sy = 34;  // élargi vers les pôles (projection)
+      for (const du of [-w, 0, w]) {
+        g.beginPath();
+        for (let i = 0; i < 5; i++) {
+          const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
+          g.lineTo(u + du + Math.cos(a) * sx, v + Math.sin(a) * sy);
+        }
+        g.closePath();
+        g.fillStyle = '#1B2A4A';
+        g.fill();
       }
-      g.closePath();
-      g.fill();
     }
-    g.fillStyle = '#FF7A1A';  // bande orange : la signature du ballon du jeu
-    g.fillRect(0, 44, w, 5);
-    g.fillRect(0, 79, w, 5);
+    g.fillStyle = '#FF7A1A';
+    g.fillRect(0, h * 0.5 - 6, w, 12);
   });
 }
 
@@ -39,7 +48,9 @@ export class Ball {
     this.held = false;      // true : dans les mains du gardien (le ballon ne roule plus)
     this.lastTouch = null;  // dernier joueur à l'avoir touché (touches, corners, buts)
     this.inGoal = 0;        // -1 ou 1 : le ballon est entré dans ce but (entre les poteaux, sous la barre)
-    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(BALL.radius, 20, 14), new THREE.MeshLambertMaterial({ map: ballTexture() }));
+    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(BALL.radius, 32, 22),
+      new THREE.MeshStandardMaterial({ map: ballTexture(), roughness: 0.42, metalness: 0 }));
+    this.mesh.castShadow = true;
     scene.add(this.mesh);
   }
   place(x, z) {
@@ -50,17 +61,17 @@ export class Ball {
     this.inGoal = 0;
     this.held = false;
   }
-  // Dessin : position et rotation du ballon (il tourne sur lui-même avec son effet, ou roule)
+  // Ballon qui part en roulant (passe à terre, touche de balle) : sa rotation suit sa vitesse
+  roll() {
+    this.spin.set(this.vel.z / BALL.radius, this.spin.y, -this.vel.x / BALL.radius);
+  }
+  // Dessin : position et rotation réelle du ballon (sa rotation est calculée par la physique)
   sync(dt) {
     this.mesh.position.copy(this.pos);
-    const hs = Math.hypot(this.vel.x, this.vel.z), w = this.spin.length();
-    if (w > 0.5 && this.pos.y > BALL.radius + 0.02) {
+    const w = this.spin.length();
+    if (w > 0.2 && !this.held) {
       axis.copy(this.spin).divideScalar(w);
       spin.setFromAxisAngle(axis, w * dt);
-      this.mesh.quaternion.premultiply(spin);
-    } else if (hs > 0.05) {
-      axis.set(this.vel.z, 0, -this.vel.x).normalize();
-      spin.setFromAxisAngle(axis, (hs * dt) / BALL.radius);
       this.mesh.quaternion.premultiply(spin);
     }
   }

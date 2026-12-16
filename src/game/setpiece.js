@@ -7,7 +7,7 @@ import { Player } from '../entities/player.js';
 import { Ball } from '../entities/ball.js';
 import { stepBall } from '../physics/ballPhysics.js';
 import { fitShot, makeView, solveAim, launch } from '../physics/trajectoryFit.js';
-import { capsuleHit, bounceOff } from '../physics/bodies.js';
+import { capsuleHit, bounceOff, updateHands, keeperContact, keeperDeflect, holdPoint } from '../physics/bodies.js';
 import { wallLayout, keeperSpot, KeeperBrain, diveTo, penaltyPlan, penaltyAdjust, penaltyError } from '../ai/setPieceAI.js';
 import { aimBehindBall, aimBehindGoal } from '../engine/camera.js';
 import { canvasTexture } from '../engine/geometry.js';
@@ -17,12 +17,6 @@ const HALF_GOAL = PITCH.goalWidth / 2;
 const R = BALL.radius;
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const tmpM = new THREE.Matrix4();
-
-// Direction « vers le haut du corps » d'un joueur, selon sa bascule (plongeon) et son orientation
-function bodyAxis(p) {
-  const r = p.pose.roll, h = p.heading;
-  return { x: -Math.sin(r) * Math.cos(h), y: Math.cos(r), z: Math.sin(r) * Math.sin(h) };
-}
 
 export class SetPiece {
   constructor(scene, camera) {
@@ -80,10 +74,15 @@ export class SetPiece {
     scene.add(this.shadows);
   }
 
+  // Ombres simples sous les joueurs (qualité basse) ; sinon ce sont les vraies ombres du soleil
+  useBlobShadows(on) {
+    this.blob = on;
+    this.shadows.visible = !!this.visible && on;
+  }
   setVisible(v) {
     this.visible = v;
     this.ball.mesh.visible = v;
-    this.shadows.visible = v;
+    this.shadows.visible = v && this.blob !== false;
     for (const p of this.all) p.root.visible = v && !!p.used;
   }
 
@@ -326,27 +325,9 @@ export class SetPiece {
     if (this.onKick) this.onKick();
   }
 
-  // Gardien debout : ses mains vont vers le ballon quand il arrive près de lui (6 m/s au plus)
+  // Gardien debout : ses mains vont vers le ballon quand il arrive près de lui
   keeperHands(dt) {
-    const k = this.keeper, b = this.ball, hd = k.hand;
-    let tx = 0, ty = 0, tz = 0;
-    if (this.kicked && !this.held && k.state === 'run') {
-      const u = bodyAxis(k), lift = k.lift + 0.95 + k.pose.bob;
-      const cx = k.pos.x + u.x * 0.45, cy = lift + u.y * 0.45, cz = k.pos.z + u.z * 0.45;
-      const dx = b.pos.x - cx, dy = b.pos.y - cy, dz = b.pos.z - cz, d = Math.hypot(dx, dy, dz);
-      if (d < 2.4 && b.vel.x > 0) {
-        const s = Math.min(0.95, d) / (d || 1);
-        tx = dx * s;
-        ty = dy * s;
-        tz = dz * s;
-      }
-    }
-    const ex = tx - hd.x, ey = ty - hd.y, ez = tz - hd.z, e = Math.hypot(ex, ey, ez), max = 6 * dt;
-    const f = e > max ? max / e : 1;
-    hd.x += ex * f;
-    hd.y += ey * f;
-    hd.z += ez * f;
-    k.reach = Math.min(1, Math.hypot(hd.x, hd.y, hd.z) / 0.95);
+    updateHands(this.keeper, this.ball, dt, this.kicked && !this.held);
   }
 
   // Chocs du ballon contre le mur et le gardien
@@ -355,50 +336,29 @@ export class SetPiece {
     for (const w of this.wall) {
       const y0 = w.lift + 0.1, y1 = w.lift + SETPIECE.wallHeight - SETPIECE.wallRadius;
       const hit = capsuleHit(b.pos, w.pos.x, y0, w.pos.z, w.pos.x, y1, w.pos.z, SETPIECE.wallRadius);
-      if (hit && bounceOff(b, hit, 0.35, 0.7, 0.3)) {
+      if (hit && bounceOff(b, hit, 0.25, 0.6, 0.3)) {  // un corps amortit beaucoup le ballon
         this.touched.wall = true;
         b.lastTouch = w;
       }
     }
     const k = this.keeper;
     if (!k) return;
-    const u = bodyAxis(k);
-    const px = k.pos.x, py = k.lift + 0.95 + k.pose.bob, pz = k.pos.z;
-    const diving = k.state === 'dive', airborne = k.lift > 0.02;
-    const top = diving || airborne ? 1.08 : 0.82;
-    const parts = [[px - u.x * 0.92, py - u.y * 0.92, pz - u.z * 0.92, px + u.x * top, py + u.y * top, pz + u.z * top, diving ? 0.2 : 0.24, 'body']];
-    const hd = k.hand;
-    if (!diving && Math.hypot(hd.x, hd.y, hd.z) > 0.05) {
-      const cx = px + u.x * 0.45, cy = py + u.y * 0.45, cz = pz + u.z * 0.45;
-      parts.push([cx, cy, cz, cx + hd.x, cy + hd.y, cz + hd.z, 0.13, 'hands']);
-    }
-    for (const [ax, ay, az, bx, by, bz, r, part] of parts) {
-      const hit = capsuleHit(b.pos, ax, ay, az, bx, by, bz, r);
-      if (!hit) continue;
-      const rel = Math.hypot(b.vel.x - k.vel.x, b.vel.y - k.liftV, b.vel.z - k.vel.z);
-      const atHands = part === 'hands' || hit.s > 0.62;
-      const fingertip = diving && hit.s > 0.9;
-      this.touched.keeper = true;
-      b.lastTouch = k;
-      if (atHands && !fingertip && rel < KEEPER.catchSpeed * (diving ? 0.8 : 1)) {  // il le capte
-        this.held = true;
-        b.vel.set(0, 0, 0);
-        b.spin.set(0, 0, 0);
-        this.holdBall();
-        return;
-      }
-      const kv = { x: k.vel.x, y: k.liftV, z: k.vel.z };
-      if (fingertip) bounceOff(b, hit, 0.2, 0.85, 0.5, kv);  // du bout des doigts : il dévie à peine
-      else bounceOff(b, hit, 0.4, 0.6, 0.3, kv);           // il repousse
+    const c = keeperContact(b, k);
+    if (!c) return;
+    this.touched.keeper = true;
+    b.lastTouch = k;
+    if (c.catchable) {  // il le capte
+      this.held = true;
+      b.vel.set(0, 0, 0);
+      b.spin.set(0, 0, 0);
+      this.holdBall();
       return;
     }
+    keeperDeflect(b, c);  // il repousse (ou dévie du bout des doigts)
   }
   holdBall() {
-    const k = this.keeper, b = this.ball, u = bodyAxis(k);
-    const py = k.lift + 0.95 + k.pose.bob;
-    const f = { x: Math.sin(k.heading), z: Math.cos(k.heading) };
-    b.pos.set(k.pos.x + u.x * 0.6 + f.x * 0.25, Math.max(R, py + u.y * 0.6), k.pos.z + u.z * 0.6 + f.z * 0.25);
-    b.vel.set(0, 0, 0);
+    holdPoint(this.keeper, this.ball.pos);
+    this.ball.vel.set(0, 0, 0);
   }
 
   // Résultat du tir : but, arrêt, mur, poteau, à côté, au-dessus, trop court

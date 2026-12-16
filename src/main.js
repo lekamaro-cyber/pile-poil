@@ -6,6 +6,7 @@ import { createRenderer, AdaptiveQuality, presetFor } from './engine/renderer.js
 import { MatchCamera } from './engine/camera.js';
 import { buildPitch } from './world/pitch.js';
 import { buildStadium } from './world/stadium.js';
+import { Lighting } from './world/lighting.js';
 import { Match } from './game/match.js';
 import { SetPiece } from './game/setpiece.js';
 import { Training } from './game/training.js';
@@ -24,16 +25,11 @@ const settings = loadSettings();
 $('version').textContent = 'v' + VERSION;
 
 // ---------- Scène ----------
-const renderer = createRenderer($('game'), settings.quality);
+const renderer = createRenderer($('game'), settings.quality, { shadows: true, tone: true });
 const quality = new AdaptiveQuality(renderer);
 quality.configure(settings.quality);
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#9CC7EE');
-scene.fog = new THREE.Fog('#9CC7EE', 140, 320);
-scene.add(new THREE.HemisphereLight('#E8F2FF', '#4A6B3A', 1.6));
-const sun = new THREE.DirectionalLight('#FFF4E0', 1.5);
-sun.position.set(-30, 60, 40);
-scene.add(sun);
+const lighting = new Lighting(scene);  // ciel, lumière, soleil et ses ombres
 buildPitch(scene);
 const stadium = buildStadium(scene, presetFor(settings.quality).crowd);
 
@@ -47,6 +43,14 @@ match.setVisible(false);
 
 // Coups de pied arrêtés : un seul moteur (ballon, tireur, mur, gardien) pour l'entraînement et les tirs au but
 const sp = new SetPiece(scene, camera);
+// Ombres : vraies ombres du soleil (qualité auto, haute, moyenne) ou ombres simples (qualité basse)
+function applyShadows() {
+  const size = presetFor(settings.quality).shadows;
+  lighting.setShadows(size);
+  match.useBlobShadows(!size);
+  sp.useBlobShadows(!size);
+}
+applyShadows();
 const gesture = new Gesture();
 const spUi = new SetPieceUi(settings, {
   openPanel: () => {
@@ -193,6 +197,7 @@ const menus = new Menus(settings, {
     if (key === 'quality') {
       quality.configure(settings.quality);
       stadium.setCrowd(presetFor(settings.quality).crowd);
+      applyShadows();
     }
   },
 });
@@ -247,6 +252,17 @@ function gestureState() {
   gesture.setMode(ready && yourShot ? 'draw' : ready && yourSave ? 'swipe' : null);
   spUi.hint(ready && (yourShot || (yourSave && sp.phase === 'aim')) ? sp.hint : '');
 }
+// La zone des ombres suit l'action : autour du point filmé (match) ou du ballon jusqu'au but (tirs)
+function followShadows() {
+  if (game === 'match') {
+    lighting.area(matchCam.focus.x, 0, 34, 34);
+  } else if (game && sp.ball) {
+    const b = sp.ball.pos, gx = 52.5;
+    lighting.area((b.x + gx) / 2, b.z / 2, Math.max(12, (gx - b.x) / 2 + 6), 14);
+  } else {
+    lighting.area(0, 0, 40, 40);
+  }
+}
 function frame(now) {
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
   last = now;
@@ -268,6 +284,7 @@ function frame(now) {
   }
   gestureState();
   gesture.frame(dt);
+  followShadows();
   renderer.render(scene, camera);
   if (mode !== 'menu' && game === 'match') hud.radar(match, settings.radar);
   quality.frame(dt);

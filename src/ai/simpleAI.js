@@ -1,7 +1,9 @@
 // IA de base (étape 1) : placement selon la formation, pressing du porteur, couverture, porteur adverse qui
 // dribble, passe ou tire, gardiens qui se placent, anticipent les tirs et plongent.
 // L'étape 2 la remplacera par une IA collective plus fine (appels, démarquage, marquage, pressing organisé).
-import { PITCH, PLAYER, KEEPER, AI, BALL, MATCH, DEFENDERS } from '../config.js';
+import { PITCH, PLAYER, KEEPER, AI, MATCH, DEFENDERS } from '../config.js';
+import { simulate } from '../physics/ballPhysics.js';
+import { diveTo } from './setPieceAI.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const dist2 = (p, b) => (p.pos.x - b.pos.x) ** 2 + (p.pos.z - b.pos.z) ** 2;
@@ -14,6 +16,13 @@ export function updateAI(m, dt) {
     let presser = null, cover = null, presser2 = null;
     if (m.state === 'play' && !hasBall) {
       const ranked = team.players.filter((p) => !p.isKeeper && p !== m.controlled).sort((a, b) => dist2(a, ball) - dist2(b, ball));
+      // Celui qui presse garde son rôle tant qu'un coéquipier n'est pas nettement plus près (sinon deux joueurs
+      // échangeraient leur rôle à chaque image et partiraient dans tous les sens)
+      const prev = team.presserMem;
+      if (prev && ranked.includes(prev) && ranked[0] !== prev && Math.sqrt(dist2(prev, ball)) < Math.sqrt(dist2(ranked[0], ball)) + 2.5) {
+        ranked.splice(ranked.indexOf(prev), 1);
+        ranked.unshift(prev);
+      }
       if (team.index === 0 && !m.autoplay) {
         // Équipe du joueur : c'est lui qui presse. Un coéquipier va au ballon libre seulement s'il est nettement plus près.
         const userD = m.controlled ? Math.sqrt(dist2(m.controlled, ball)) : Infinity;
@@ -29,6 +38,7 @@ export function updateAI(m, dt) {
         }
       }
     }
+    team.presserMem = presser;
     for (const p of team.players) {
       p.pokeCool = Math.max(0, (p.pokeCool || 0) - dt);
       if (p.isKeeper) {
@@ -136,7 +146,27 @@ function carrierAI(m, p, dt) {
   p.move(dx, dz, PLAYER.runSpeed * PLAYER.dribbleFactor);
 }
 
-// Gardien : placement sur la bissectrice, lecture des tirs, plongeon, sortie sur ballon libre dans la surface
+// Où le ballon va-t-il passer le plan x = planeX ? Même physique que le vrai ballon (gravité, air, effet) ;
+// spinRead : part de l'effet que le gardien voit venir
+function predictCross(b, planeX, maxT, spinRead) {
+  const dir = Math.sign(planeX - b.pos.x) || 1;
+  let px = b.pos.x, py = b.pos.y, pz = b.pos.z, pt = 0, res = null;
+  const w = { x: b.spin.x * spinRead, y: b.spin.y * spinRead, z: b.spin.z * spinRead };
+  simulate(b.pos, b.vel, w, 1 / 120, maxT, (x, y, z, t) => {
+    if ((x - planeX) * dir >= 0) {
+      const k = (planeX - px) / ((x - px) || 1e-9);
+      res = { y: py + (y - py) * k, z: pz + (z - pz) * k, t: pt + (t - pt) * k };
+      return true;
+    }
+    px = x; py = y; pz = z; pt = t;
+    return false;
+  });
+  return res;
+}
+
+// Gardien : placement sur la bissectrice, lecture des tirs (il voit le ballon partir, prévoit sa trajectoire
+// après un temps de réaction), pas chassés puis plongeon ; sortie sur ballon libre dans la surface.
+// Ses arrêts sont de vrais chocs ballon-corps (match.keeperSaves) : il doit vraiment arriver sur le ballon.
 function keeperAI(m, k, dt) {
   const team = m.teams[k.team], b = m.ball, s = -team.dir, gx = s * PITCH.halfL, halfGoal = PITCH.goalWidth / 2;
   if (b.owner === k) {  // il a le ballon dans les mains : il relance après un court instant
@@ -147,24 +177,24 @@ function keeperAI(m, k, dt) {
     return;
   }
   if (k.state === 'dive') return;
+  const skill = k.team === 1 ? m.diff.oppKeeper : m.diff.ourKeeper;
   let tx = null, tz = null;
   if (m.state === 'play' && !b.owner && s * b.vel.x > 5) {  // ballon qui vient vers son but
-    const t = (gx - b.pos.x) / b.vel.x;
-    if (t > 0 && t < 2.2) {
-      const zc = b.pos.z + b.vel.z * t;
-      const yc = b.pos.y + b.vel.y * t - 0.5 * BALL.gravity * t * t;
-      if (Math.abs(zc) < halfGoal + 0.8 && yc < PITCH.goalHeight + 0.5) {
-        k.react = (k.react || 0) + dt;
-        if (k.react > KEEPER.reaction) {
-          const goalZ = clamp(zc, -halfGoal + 0.2, halfGoal - 0.2);
-          const lateral = goalZ - k.pos.z;
-          if (Math.abs(lateral) > 0.9 && t < 0.75) {
-            k.dive(Math.sign(lateral), Math.min(KEEPER.diveSpeed, Math.abs(lateral) / Math.max(0.2, t) + 1));
+    k.react = (k.react || 0) + dt;
+    if (k.react > KEEPER.reaction / skill) {
+      const c = predictCross(b, k.pos.x, 1.6, Math.min(0.9, 0.45 * skill));
+      if (c && Math.abs(c.z) < halfGoal + 0.6 && c.y < PITCH.goalHeight + 0.4) {
+        const dz = c.z - k.pos.z, S = KEEPER.diveSpeed * skill;
+        const lat = Math.max(0, Math.abs(dz) - 1.0);
+        const tNeed = lat > 0 ? -Math.log(Math.max(0.02, 1 - (lat * 0.9) / S)) / 0.9 : 0.1;
+        if (Math.abs(dz) >= 0.7 || c.y >= 2.25) {
+          if (c.t <= tNeed + 0.12 || c.t < 0.32) {
+            diveTo(k, c.z, c.y, c.t, skill);
             return;
           }
-          tx = gx - s * 0.5;
-          tz = goalZ;
         }
+        tx = gx - s * 0.4;
+        tz = clamp(c.z, -halfGoal + 0.2, halfGoal - 0.2);
       }
     }
   } else {
@@ -185,6 +215,7 @@ function keeperAI(m, k, dt) {
       }
     }
   }
+  k.strafe = true;
   k.moveTo(tx, tz, KEEPER.speed, 0.15);
   k.face(b.pos.x, b.pos.z);
 }

@@ -1,24 +1,45 @@
-// Terrain : pelouse tondue en bandes, lignes réglementaires (en un seul objet 3D) et deux cages avec filets.
+// Terrain : pelouse en shader (bandes de tonte, herbe irrégulière, ombres en temps réel), lignes réglementaires
+// (en un seul objet 3D) et deux cages avec filets.
 import * as THREE from 'three';
 import { PITCH } from '../config.js';
-import { merge, canvasTexture } from '../engine/geometry.js';
+import { merge } from '../engine/geometry.js';
 
 const LINE_Y = 0.012;
 
-function grassTexture() {
-  const t = canvasTexture(1024, 64, (g, w, h) => {
-    const stripes = 18;  // bandes de tonte perpendiculaires à la longueur
-    for (let i = 0; i < stripes; i++) {
-      g.fillStyle = i % 2 ? '#3D8B40' : '#47A04A';
-      g.fillRect(Math.floor(i * w / stripes), 0, Math.ceil(w / stripes) + 1, h);
-    }
-    for (let i = 0; i < 5000; i++) {  // petites irrégularités du gazon
-      g.fillStyle = `rgba(0,0,0,${(Math.random() * 0.07).toFixed(3)})`;
-      g.fillRect(Math.random() * w, Math.random() * h, 2, 1);
-    }
-  });
-  t.anisotropy = 4;
-  return t;
+// Pelouse : matériau physique de Three.js (lumière, ombres, brume) dont la couleur est calculée pixel par pixel :
+// bandes de tonte de 5,8 m, plaques d'herbe plus claires ou plus foncées à plusieurs échelles (bruit), herbe
+// un peu plus usée au milieu et devant les buts. Net de près comme de loin, sans grosse image à charger.
+function grassMaterial() {
+  const mat = new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.92, metalness: 0 });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.halfL = { value: PITCH.halfL };
+    shader.uniforms.halfW = { value: PITCH.halfW };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGround;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec2 vGround;
+        uniform float halfL; uniform float halfW;
+        float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float vnoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), u.x), mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), u.x), u.y);
+        }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec2 g = vGround;
+        float inside = step(abs(g.x), halfL + 2.5) * step(abs(g.y), halfW + 2.5);
+        float stripe = step(0.5, fract((g.x + halfL) / (2.0 * halfL / 18.0) * 0.5));
+        float n = vnoise(g * 0.25) * 0.5 + vnoise(g * 1.7) * 0.3 + vnoise(g * 9.0) * 0.2;
+        vec3 dark = vec3(0.105, 0.30, 0.10), light = vec3(0.15, 0.39, 0.13);
+        vec3 grass = mix(dark, light, stripe * inside + 0.35 * (1.0 - inside));
+        grass *= 0.86 + 0.28 * n;
+        float wear = exp(-dot(g, g) / 30.0) * 0.12 + exp(-pow(abs(g.x) - (halfL - 5.0), 2.0) / 18.0 - g.y * g.y / 40.0) * 0.14;
+        grass = mix(grass, vec3(0.33, 0.33, 0.2), wear * inside);
+        diffuseColor.rgb = grass;`);
+  };
+  return mat;
 }
 
 // Morceaux de lignes, tous à plat sur la pelouse
@@ -65,7 +86,9 @@ function lines() {
     }
   }
   const geo = merge(parts.map((g) => ({ geometry: g })), false);
-  return new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#F2F4F0' }));
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#F4F6F2', roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2 }));
+  m.receiveShadow = true;
+  return m;
 }
 
 // Filet : grille de traits sur les faces arrière, haut et côtés
@@ -98,31 +121,32 @@ function goal(s) {
   const group = new THREE.Group();
   const { halfL } = PITCH, hw = PITCH.goalWidth / 2, H = PITCH.goalHeight, r = PITCH.postRadius;
   const D = PITCH.goalDepth, BH = PITCH.netBackHeight;
-  const white = new THREE.MeshLambertMaterial({ color: '#FFFFFF' });
+  const white = new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.35, metalness: 0.1 });
   const frame = [
     new THREE.CylinderGeometry(r, r, H + r, 10).translate(s * halfL, (H + r) / 2, -hw),
     new THREE.CylinderGeometry(r, r, H + r, 10).translate(s * halfL, (H + r) / 2, hw),
     new THREE.CylinderGeometry(r, r, PITCH.goalWidth + 2 * r, 10).rotateX(Math.PI / 2).translate(s * halfL, H, 0),
   ];
-  group.add(new THREE.Mesh(merge(frame.map((geometry) => ({ geometry })), false), white));
+  const posts = new THREE.Mesh(merge(frame.map((geometry) => ({ geometry })), false), white);
+  posts.castShadow = true;
+  posts.receiveShadow = true;
+  group.add(posts);
   // Armature arrière (tubes fins gris)
   const back = [
     new THREE.CylinderGeometry(0.03, 0.03, BH, 6).translate(s * (halfL + D), BH / 2, -hw),
     new THREE.CylinderGeometry(0.03, 0.03, BH, 6).translate(s * (halfL + D), BH / 2, hw),
     new THREE.CylinderGeometry(0.03, 0.03, PITCH.goalWidth, 6).rotateX(Math.PI / 2).translate(s * (halfL + D), BH, 0),
   ];
-  group.add(new THREE.Mesh(merge(back.map((geometry) => ({ geometry })), false), new THREE.MeshLambertMaterial({ color: '#B8BEC6' })));
+  group.add(new THREE.Mesh(merge(back.map((geometry) => ({ geometry })), false), new THREE.MeshStandardMaterial({ color: '#B8BEC6', roughness: 0.6, metalness: 0.3 })));
   group.add(new THREE.LineSegments(netGeometry(s), new THREE.LineBasicMaterial({ color: '#E9EDF2', transparent: true, opacity: 0.55 })));
   return group;
 }
 
 export function buildPitch(scene) {
-  // Herbe autour du terrain, puis le terrain tondu en bandes
-  const around = new THREE.Mesh(new THREE.PlaneGeometry(150, 110).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#357A38' }));
-  scene.add(around);
-  const pitch = new THREE.Mesh(new THREE.PlaneGeometry(PITCH.length + 6, PITCH.width + 6).rotateX(-Math.PI / 2).translate(0, 0.004, 0),
-    new THREE.MeshLambertMaterial({ map: grassTexture() }));
-  scene.add(pitch);
+  // Pelouse (le terrain et ses abords : même matériau, les bandes s'arrêtent au bord du terrain)
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(170, 130, 1, 1).rotateX(-Math.PI / 2), grassMaterial());
+  ground.receiveShadow = true;
+  scene.add(ground);
   scene.add(lines());
   scene.add(goal(-1), goal(1));
 }

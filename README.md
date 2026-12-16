@@ -44,8 +44,48 @@ Clubs, maillots et panneaux sont inventés : aucun logo ni élément protégé.
 
 **Jouer et installer : https://lekamaro-cyber.github.io/pile-poil/**
 
-> Version 0.4 : le jeu devient un jeu de **coups francs et penalties au doigt** (tirs au but et entraînement
-> libre). Le match 11 contre 11 des versions 0.1 à 0.3 reste jouable en mode bonus.
+> Version 0.5 : **graphismes et physique refaits** (ombres en temps réel, joueurs arrondis, vraie physique du
+> ballon et des chocs). Depuis la 0.4 : coups francs et penalties au doigt ; match 11 contre 11 en bonus.
+
+## Nouveautés de la version 0.5 : graphismes et physique refaits (tout le jeu de foot)
+
+**Graphismes**
+- **Ombres en temps réel** projetées par le soleil (joueurs, ballon, poteaux), nettes autour de l'action.
+  En qualité Basse : ombres simples sous les joueurs, pour la fluidité.
+- **Rendu « cinéma »** (couleurs et lumières plus naturelles), **ciel en dégradé** avec halo du soleil.
+- **Pelouse calculée par un shader** : bandes de tonte, herbe irrégulière, zones usées au centre et devant les buts.
+- **Joueurs arrondis et lisses** à la place des cubes : buste galbé, membres arrondis, tête avec cheveux, oreilles
+  et nez, crampons, numéro dans le dos. Ils se penchent dans les virages et en accélérant.
+- Ballon détaillé (panneaux, matériau réaliste), panneaux publicitaires lumineux, supporters avec une tête.
+
+**Physique** (plus aucun tirage au hasard pour les arrêts et les tacles)
+- **Le ballon tourne vraiment sur lui-même** : il roule sans glisser, un rebond freine sa glissade et change sa
+  rotation (un ballon brossé vers l'avant repart en touchant le sol), comme un vrai ballon.
+- **Arrêts du gardien = vrais chocs** entre le ballon et son corps (mains, bras, buste, jambes) : capté s'il
+  arrive dans les mains pas trop fort, sinon repoussé selon l'angle. Avant, un tirage au sort décidait et le
+  ballon pouvait traverser le gardien.
+- **Tacles = vrais chocs** : la jambe du tacle glissé et le pied du tacle debout doivent toucher le ballon. Un
+  ballon gardé près du pied, ou protégé par le corps du porteur, ne peut pas être chipé.
+- **Corps amortissants** : le ballon qui heurte un joueur, le mur ou le gardien repart beaucoup moins vite
+  (5 à 10 m/s pour un tir à 120 km/h dans le mur).
+- **Joueurs** : ils accélèrent, freinent et tournent comme de vrais coureurs (plus de demi-tours instantanés) ; deux
+  joueurs qui se touchent ne se poussent plus en boucle ; celui qui presse garde son rôle (plus d'échanges à
+  chaque image).
+
+**Mesures** (match de 3 minutes, l'ordinateur joue les deux équipes, même test avant et après) :
+- pertes de balle : 94 avant, 54 maintenant ;
+- demi-tours brusques : 156 par joueur et par minute avant, environ 1 maintenant.
+
+**Tests faits** (Chromium, vrais événements tactiles, aucune erreur) :
+- les 11 commandes du match au toucher, tacle glissé compris ;
+- 5 tracés au doigt (droit, à ras de terre, enroulé, lob, à côté) arrivent à 1 ou 2 cm du point visé ;
+- une séance de tirs au but complète jusqu'à l'écran de fin (5-3) ; plongeon du gardien en glissant le doigt ;
+- le jeu de MMA marche comme avant ; les deux jeux marchent hors ligne.
+
+Les images par seconde ne peuvent pas être mesurées ici (pas de carte graphique). La scène fait environ 330 000
+triangles par image en qualité haute (les supporters en font la plus grande part). **À vérifier sur ton S24** ;
+si ça saccade, mets la qualité sur Moyenne (ombres moins fines) ou Basse (ombres simples).
+
 
 ## Nouveautés de la version 0.4 : coups francs et penalties au doigt
 
@@ -256,6 +296,7 @@ Afficher » pendant un match.
 
 | Version | Nouveautés | Télécharger |
 | --- | --- | --- |
+| Foot 0.5 | Ombres en temps réel, pelouse en shader, joueurs arrondis ; vraie physique du ballon, des arrêts et des tacles | LIEN_05 |
 | MMA 1.0 | Jeu de MMA : combat en cage, mode libre (10 niveaux), carrière vers le titre ; football en bonus | [ZIP MMA 1.0](https://github.com/lekamaro-cyber/pile-poil/archive/7ebc3bd948c54214e786bebd445e741875b679fc.zip) |
 | 0.4 | Coups francs et penalties au doigt (tracé de trajectoire, effet réaliste), tirs au but, entraînement libre ; match en bonus | [ZIP 0.4](https://github.com/lekamaro-cyber/pile-poil/archive/16b05d55d20ac826624cdba43df757710e3e2d5b.zip) |
 | 0.3 | Le joueur garde le ballon pendant qu'il charge un tir, une passe ou un centre (le joystick vise seulement) ; ballon un peu loin : il le rattrape et frappe | [ZIP 0.3](https://github.com/lekamaro-cyber/pile-poil/archive/583daf3c6c7feefdeabed3def25d5c6d2adba833.zip) |

@@ -22,7 +22,11 @@ Jeu de football 3D pour smartphone Android (Samsung Galaxy S24, Chrome, PWA, pay
 après l'essai sur le S24 ; en 0.3, le joueur garde le ballon pendant qu'il charge un tir).
 **Depuis 0.4, le jeu principal = coups francs et penalties au doigt** (choix de l'utilisateur : tracé de la
 trajectoire, effet réaliste, modes tirs au but + entraînement libre ; `src/game/setpiece.js`,
-`src/physics/trajectoryFit.js`). Le match 11v11 reste en mode bonus. Ancienne feuille de route du match (en pause) :
+`src/physics/trajectoryFit.js`). Le match 11v11 reste en mode bonus. **Foot 0.5** : ombres en temps réel
+(`src/world/lighting.js`, options `shadows`/`tone` de `createRenderer`, le MMA garde le rendu simple), pelouse en
+shader, joueurs arrondis ; vraie physique demandée par l'utilisateur : ballon qui tourne (frottement au rebond et
+au roulement), arrêts et tacles = chocs de gélules (`src/physics/bodies.js`), aucun tirage au sort pour les arrêts
+ni les tacles. Ancienne feuille de route du match (en pause) :
 2. vrai match (durée, mi-temps), IA offensive et défensive collective, gardiens (les difficultés existent déjà) ;
 3. animations, collisions, règles (fautes, coups francs, penalties, hors-jeu, cartons, remplacements, vraies remises
    en jeu), statistiques ;

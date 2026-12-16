@@ -31,18 +31,23 @@ export function moveBall(p, v, w, h, air = false) {
   if (grounded) {
     p.y = R;
     if (v.y < 0) v.y = 0;
-    const hs = Math.hypot(v.x, v.z);  // roulement sur l'herbe
+    // Ballon qui glisse (il ne roule pas encore à la bonne vitesse) : l'herbe le freine et le fait tourner
+    // jusqu'à ce qu'il roule sans glisser (ballon creux : moment d'inertie 2/3 m R²)
+    const sx = v.x + R * w.z, sz = v.z - R * w.x, slip = Math.hypot(sx, sz);
+    if (slip > 1e-3) {
+      const j = Math.min(slip / 2.5, BALL.slideFriction * BALL.gravity * h) / slip;
+      applyFriction(v, w, -sx * j, -sz * j);
+    }
+    const hs = Math.hypot(v.x, v.z);  // roulement : résistance de l'herbe (la rotation suit la vitesse)
     if (hs > 0) {
       const k = Math.max(0, hs - (BALL.rollFriction + BALL.rollDamping * hs) * h) / hs;
-      v.x *= k;
-      v.z *= k;
+      const dx = v.x * (k - 1), dz = v.z * (k - 1);
+      v.x += dx;
+      v.z += dz;
+      w.x += dz / R;
+      w.z -= dx / R;
     }
-    if (w.x || w.y || w.z) {  // au sol, l'herbe freine vite la rotation
-      const k = Math.max(0, 1 - SPIN.rollDecay * h);
-      w.x *= k;
-      w.y *= k;
-      w.z *= k;
-    }
+    if (w.y) w.y *= Math.max(0, 1 - SPIN.rollDecay * h);  // l'effet « toupie » s'éteint vite sur l'herbe
   } else {
     if (w.x || w.y || w.z) {
       // Effet Magnus : le ballon qui tourne est poussé sur le côté (rotation × vitesse). Effet sur le côté : il
@@ -65,16 +70,36 @@ export function moveBall(p, v, w, h, air = false) {
   if (p.y < R && !air) {  // rebond
     p.y = R;
     if (v.y < -0.8) {
+      // Choc avec le sol : le rebond vertical perd de l'énergie, et le frottement au point de contact freine la
+      // glissade et change la rotation (un ballon brossé vers l'avant accélère en touchant le sol, un ballon
+      // rétro freine). Même calcul qu'un vrai solide : impulsion normale, puis frottement limité.
+      const jn = (1 + BALL.restitution) * -v.y;
       v.y = -v.y * BALL.restitution;
-      v.x *= BALL.bounceKeep;
-      v.z *= BALL.bounceKeep;
-      w.x *= SPIN.bounceKeep;
+      const sx = v.x + R * w.z, sz = v.z - R * w.x, slip = Math.hypot(sx, sz);
+      if (slip > 1e-4) {
+        const j = Math.min(slip / 2.5, BALL.bounceFriction * jn) / slip;
+        applyFriction(v, w, -sx * j, -sz * j);
+      }
       w.y *= SPIN.bounceKeep;
-      w.z *= SPIN.bounceKeep;
     } else {
       v.y = 0;
     }
   }
+}
+
+// Impulsion de frottement au point de contact avec le sol (jx, jz : changement de vitesse) : elle change aussi
+// la rotation du ballon (r × J / I, avec I = 2/3 m R²)
+function applyFriction(v, w, jx, jz) {
+  v.x += jx;
+  v.z += jz;
+  w.x += (-1.5 * jz) / R;
+  w.z += (1.5 * jx) / R;
+}
+
+// Rotation d'un ballon qui roule sans glisser à la vitesse v (sert après une passe à terre, une touche de balle)
+export function rollingSpin(v, w) {
+  w.x = v.z / R;
+  w.z = -v.x / R;
 }
 
 function integrate(ball, h) {

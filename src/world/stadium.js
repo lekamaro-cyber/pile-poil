@@ -1,7 +1,7 @@
-// Stade : quatre tribunes en gradins, supporters (un seul objet « instancié » par tribune, très léger),
-// panneaux publicitaires inventés autour du terrain et quatre pylônes d'éclairage.
+// Stade : quatre tribunes en gradins avec toit, supporters (corps et têtes en objets « instanciés », très
+// légers), panneaux publicitaires lumineux inventés autour du terrain et quatre pylônes d'éclairage.
 import * as THREE from 'three';
-import { PITCH, TEAMS } from '../config.js';
+import { PITCH, TEAMS, SKIN_TONES } from '../config.js';
 import { merge, boxAt, canvasTexture } from '../engine/geometry.js';
 
 const ROWS = 12, ROW_DEPTH = 0.85, ROW_RISE = 0.5, BASE = 1.0, SEAT = 0.55;
@@ -38,19 +38,29 @@ function standCrowd({ length, front, axis, side }, crowdRatio, state) {
     }
   }
   if (!seats.length) return null;
-  const crowd = new THREE.InstancedMesh(state.fanGeo, state.fanMat, seats.length);
+  const bodies = new THREE.InstancedMesh(state.fanGeo, state.fanMat, seats.length);
+  const heads = new THREE.InstancedMesh(state.headGeo, state.fanMat, seats.length);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), pos = new THREE.Vector3(), c = new THREE.Color();
   const face = axis === 'x' ? (side > 0 ? Math.PI : 0) : (side > 0 ? -Math.PI / 2 : Math.PI / 2);
   seats.forEach(([x, y, z], i) => {
     const h = 0.85 + Math.random() * 0.3;
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), face + (Math.random() - 0.5) * 0.4);
     m.compose(pos.set(x, y + (h - 1) * 0.3, z), q, s.set(1, h, 1));
-    crowd.setMatrixAt(i, m);
-    crowd.setColorAt(i, c.set(CROWD_COLORS[Math.floor(Math.random() * CROWD_COLORS.length)]));
+    bodies.setMatrixAt(i, m);
+    bodies.setColorAt(i, c.set(CROWD_COLORS[Math.floor(Math.random() * CROWD_COLORS.length)]));
+    m.compose(pos.set(x, y + 0.36 + (h - 1) * 0.6, z), q, s.set(1, 1, 1));
+    heads.setMatrixAt(i, m);
+    heads.setColorAt(i, c.set(SKIN_TONES[Math.floor(Math.random() * SKIN_TONES.length)]));
   });
-  crowd.instanceMatrix.needsUpdate = true;
-  crowd.computeBoundingSphere();
-  return crowd;
+  for (const g of [bodies, heads]) {
+    g.instanceMatrix.needsUpdate = true;
+    g.computeBoundingSphere();
+  }
+  const group = new THREE.Group();
+  group.add(bodies, heads);
+  group.dispose = () => { bodies.dispose(); heads.dispose(); };
+  group.count = seats.length;
+  return group;
 }
 
 function adBoards(scene) {
@@ -67,7 +77,7 @@ function adBoards(scene) {
     });
   });
   tex.wrapS = THREE.RepeatWrapping;
-  const mat = new THREE.MeshLambertMaterial({ map: tex });
+  const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: '#FFFFFF', emissiveMap: tex, emissiveIntensity: 0.55, roughness: 0.5 });
   const gap = 4.5, H = 0.9;
   const sideLen = PITCH.length + 14, endLen = PITCH.width + 10;
   const boards = [
@@ -80,6 +90,7 @@ function adBoards(scene) {
     t.needsUpdate = true;
     const m = new THREE.Mesh(new THREE.BoxGeometry(len, H, 0.12), mat.clone());
     m.material.map = t;
+    m.material.emissiveMap = t;
     m.position.set(x, H / 2, z);
     m.rotation.y = rot;
     scene.add(m);
@@ -87,7 +98,7 @@ function adBoards(scene) {
 }
 
 function floodlights(scene) {
-  const pole = new THREE.MeshLambertMaterial({ color: '#6C7480' });
+  const pole = new THREE.MeshStandardMaterial({ color: '#6C7480', roughness: 0.5, metalness: 0.6 });
   const lamp = new THREE.MeshBasicMaterial({ color: '#FFF8DC' });
   const parts = [], lamps = [];
   for (const sx of [-1, 1]) {
@@ -106,8 +117,10 @@ function floodlights(scene) {
 // crowdRatio : part des places occupées (réglage de qualité). Renvoie une fonction pour la changer.
 export function buildStadium(scene, crowdRatio) {
   const state = {
-    concrete: new THREE.MeshLambertMaterial({ color: '#8A929C' }),
-    fanGeo: new THREE.BoxGeometry(0.42, 0.62, 0.34),
+    concrete: new THREE.MeshStandardMaterial({ color: '#8A929C', roughness: 0.95 }),
+    // Supporters lointains : formes très simples (quelques dizaines de triangles chacun : ils sont des milliers)
+    fanGeo: new THREE.CylinderGeometry(0.15, 0.19, 0.6, 6, 1),
+    headGeo: new THREE.IcosahedronGeometry(0.11, 0),
     fanMat: new THREE.MeshLambertMaterial({ color: '#FFFFFF' }),
     crowds: [],
   };

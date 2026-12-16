@@ -2,7 +2,7 @@
 // Stratégie « réseau d'abord » : avec internet, le jeu prend toujours la dernière version publiée (et en garde
 // une copie) ; sans internet, ou si le réseau est trop lent, il utilise la copie gardée.
 
-const CACHE = 'pile-poil-mma-1.0';
+const CACHE = 'pile-poil-mma1.0-foot0.5';
 const FILES = [
   './', './index.html', './football.html', './css/style.css', './css/mma.css', './manifest.webmanifest', './lib/three.module.min.js',
   './src/mma/main.js', './src/mma/data.js', './src/mma/fighterModel.js', './src/mma/fighter.js', './src/mma/fight.js',
@@ -10,7 +10,7 @@ const FILES = [
   './src/mma/screens.js', './src/mma/save.js',
   './src/main.js', './src/config.js',
   './src/engine/renderer.js', './src/engine/camera.js', './src/engine/geometry.js',
-  './src/world/pitch.js', './src/world/stadium.js',
+  './src/world/pitch.js', './src/world/stadium.js', './src/world/lighting.js',
   './src/entities/player.js', './src/entities/ball.js', './src/physics/ballPhysics.js',
   './src/physics/trajectoryFit.js', './src/physics/fitWorker.js', './src/physics/bodies.js',
   './src/ai/simpleAI.js', './src/ai/setPieceAI.js', './src/input/touch.js', './src/input/gesture.js',

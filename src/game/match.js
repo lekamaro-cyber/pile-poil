@@ -1,10 +1,11 @@
 // Le match : 22 joueurs, le ballon, la possession, les actions (passe, tir, centre, tacle, changement de joueur),
 // les gardiens, les buts et les sorties de terrain (remises en jeu simplifiées à l'étape 1).
 import * as THREE from 'three';
-import { PITCH, BALL, PLAYER, SHOT, PASS, KEEPER, MATCH, TEAMS, FORMATIONS, SKIN_TONES, HAIR_COLORS, DIFFICULTIES } from '../config.js';
+import { PITCH, BALL, PLAYER, SHOT, PASS, KEEPER, MATCH, TEAMS, FORMATIONS, SKIN_TONES, HAIR_COLORS, DIFFICULTIES, SETPIECE } from '../config.js';
 import { Player } from '../entities/player.js';
 import { Ball } from '../entities/ball.js';
 import { stepBall, speedForRoll, lobVelocity, shotLift } from '../physics/ballPhysics.js';
+import { capsuleHit, bounceOff, playerHit, updateHands, keeperContact, keeperDeflect } from '../physics/bodies.js';
 import { updateAI } from '../ai/simpleAI.js';
 import { canvasTexture } from '../engine/geometry.js';
 
@@ -34,6 +35,7 @@ export class Match {
       });
     }
     this.all = this.teams[0].players.concat(this.teams[1].players);
+    for (const t of this.teams) t.players[0].diveDrag = SETPIECE.diveDrag;  // plongeon : le gardien vole
     this.controlled = null;
     this.state = 'play';
     this.stateT = 0;
@@ -72,11 +74,17 @@ export class Match {
 
   // Affiche ou cache tout ce qui appartient au match (le stade reste) : sert aux coups de pied arrêtés
   setVisible(v) {
+    this.visible = v;
     for (const p of this.all) p.root.visible = v;
     this.ball.mesh.visible = v;
     this.ring.visible = v;
     this.arrow.visible = v;
-    this.shadows.visible = v;
+    this.shadows.visible = v && this.blob !== false;
+  }
+  // Ombres simples sous les joueurs (qualité basse) ; sinon ce sont les vraies ombres du soleil
+  useBlobShadows(on) {
+    this.blob = on;
+    this.shadows.visible = !!this.visible && on;
   }
 
   // Difficulté : vitesse des adversaires (les autres réglages sont lus par l'IA, les tacles et les gardiens)
@@ -145,12 +153,20 @@ export class Match {
     this.separatePlayers(dt);
     this.dribble(dt);
     this.firePending(dt);
-    stepBall(this.ball, dt);
-    if (this.state === 'play') {
+    for (const t of this.teams) updateHands(t.players[0], this.ball, dt, this.state === 'play' && !this.ball.owner);
+    // Le ballon avance par petits pas (15 cm au plus) : à chaque pas, chocs contre les corps (gardiens, joueurs,
+    // pieds qui taclent). Un ballon rapide ne peut pas traverser un joueur entre deux images.
+    const n = Math.min(12, Math.max(1, Math.ceil((this.ball.vel.length() * dt) / 0.15)));
+    for (let i = 0; i < n; i++) {
+      stepBall(this.ball, dt / n);
+      if (this.state !== 'play' || this.ball.held) continue;
       this.keeperSaves();
       this.slideTackles();
-      this.pickups();
+      this.pokes();
       this.ballBodies();
+    }
+    if (this.state === 'play') {
+      this.pickups();
       this.rules();
     }
     if (this.buffer && (this.buffer.t -= dt) <= 0) this.buffer = null;
@@ -284,6 +300,8 @@ export class Match {
     b.held = false;
     b.vel.set(vx, vy, vz);
     b.pos.y = Math.max(b.pos.y, R);
+    if (vy < 1) b.roll();  // frappe à terre : le ballon part en roulant
+    else b.spin.set(0, 0, 0);
     b.lastTouch = p;
     p.timers.noPickup = PLAYER.kickNoPickup;
     p.aiT = 0;
@@ -463,8 +481,16 @@ export class Match {
     b.lastTouch = p;
     b.inGoal = 0;
     b.held = p.isKeeper && this.inOwnBox(p, b.pos);
-    if (b.held) b.vel.set(0, 0, 0);
-    else b.vel.set(p.vel.x * 0.8, Math.min(0, b.vel.y), p.vel.z * 0.8);
+    if (b.held) {
+      b.vel.set(0, 0, 0);
+      b.spin.set(0, 0, 0);
+    } else {
+      // Contrôle : le pied amortit le ballon, mais un ballon qui arrive vite rebondit un peu plus loin
+      const rx = b.vel.x - p.vel.x, rz = b.vel.z - p.vel.z, rel = Math.hypot(rx, rz);
+      const k = clamp((rel - 9) / 45, 0, 0.3);
+      b.vel.set(p.vel.x * 0.85 + rx * k, Math.min(0, b.vel.y), p.vel.z * 0.85 + rz * k);
+      b.roll();
+    }
     p.aiT = 0;
     p.receiveT = 0;
     p.touchCool = 0.12;
@@ -503,6 +529,7 @@ export class Match {
         const tx = o.pos.x + f.x * D.foot, tz = o.pos.z + f.z * D.foot, k = Math.min(1, dt * 8);
         b.vel.x += ((tx - b.pos.x) * 4 - b.vel.x) * k;
         b.vel.z += ((tz - b.pos.z) * 4 - b.vel.z) * k;
+        b.roll();
       }
       return;
     }
@@ -522,6 +549,7 @@ export class Match {
       vz *= max / v;
     }
     b.vel.set(vx, 0, vz);
+    b.roll();
     b.lastTouch = o;
     o.touchCool = D.touchEvery;
     o.touch();
@@ -542,13 +570,13 @@ export class Match {
     const speed = b.vel.length();
     let best = null, bestD = Infinity;
     for (const p of this.all) {
-      if (p === owner || p.timers.noPickup > 0 || p.timers.ghost > 0 || p.state === 'slide' || p.state === 'dive') continue;
+      if (p === owner || p.timers.noPickup > 0 || p.state === 'slide' || p.state === 'dive') continue;
       // Ballon conduit : seulement s'il est vraiment loin du pied du porteur (sinon il faut le tacler)
       if (owner && (p.team === owner.team || ownerD < 0.9)) continue;
-      const keeperZone = p.isKeeper && this.inOwnBox(p, b.pos);
-      const range = keeperZone ? KEEPER.reach + 0.2 : PLAYER.controlRange;
-      const maxH = keeperZone ? 2.5 : speed < 13 ? 1.7 : 0.95;
-      if (b.pos.y > maxH || speed > (keeperZone ? KEEPER.catchSpeed : PLAYER.maxControlSpeed)) continue;
+      if (p.isKeeper && this.inOwnBox(p, b.pos)) continue;  // dans sa surface, le gardien prend le ballon avec les mains (keeperSaves)
+      const range = PLAYER.controlRange;
+      const maxH = speed < 13 ? 1.7 : 0.95;
+      if (b.pos.y > maxH || speed > PLAYER.maxControlSpeed) continue;
       const d = this.footDist(p);
       if (owner && d > ownerD - 0.2) continue;
       if (d < range && d < bestD) {
@@ -561,51 +589,45 @@ export class Match {
     this.give(best);
   }
 
-  // Arrêts du gardien : quand le ballon passe à portée de ses mains, il a une chance de l'arrêter qui baisse
-  // avec la vitesse du tir et quand il doit s'étirer. Arrêté : capté s'il n'est pas trop fort, sinon repoussé.
-  // Raté : le ballon passe (le gardien devient « transparent » un instant).
+  // Gardiens : vrais chocs entre le ballon et leur corps (mains, bras, buste, jambes). Dans sa surface, un
+  // ballon qui arrive dans ses mains et pas trop fort est capté ; sinon il est repoussé selon l'angle du choc.
   keeperSaves() {
     const b = this.ball;
     if (b.owner) return;
     for (const team of this.teams) {
       const k = team.players[0];
-      const s = -team.dir;
-      if (k.timers.noPickup > 0 || k.timers.ghost > 0 || s * b.vel.x <= 2) continue;
-      const diving = k.state === 'dive';
-      const reach = diving ? 1.3 : 0.8;
-      const dx = b.pos.x - k.pos.x, dz = b.pos.z - k.pos.z;
-      if (Math.abs(dx) < 0.75 && Math.abs(dz) < reach && b.pos.y < (diving ? 1.7 : 2.45)) {
-        const sp = b.vel.length(), S = KEEPER.save;
-        const stretch = Math.abs(dz) / reach + Math.max(0, b.pos.y - 1.9) * 1.5;
-        const skill = team.index === 1 ? this.diff.oppKeeper : this.diff.ourKeeper;
-        const chance = clamp((S.base - sp / S.speedDiv - stretch * S.stretch) * skill, S.min, S.max);
-        if (Math.random() >= chance) {
-          k.timers.ghost = 0.5;
-          continue;
-        }
-        if (sp < KEEPER.catchSpeed * (diving ? 0.8 : 1) && stretch < 0.7) {
-          this.give(k);
-        } else {  // trop fort ou trop loin : il repousse
-          b.vel.x = -b.vel.x * 0.3;
-          b.vel.z = b.vel.z * 0.3 + (Math.sign(dz) || 1) * (3 + Math.random() * 3);
-          b.vel.y = Math.abs(b.vel.y) * 0.3 + 2.5;
-          b.lastTouch = k;
-          k.timers.noPickup = 0.5;
-        }
-        this.hud.banner('Arrêt !', k.name, 900);
+      if (k.timers.noPickup > 0 && b.lastTouch === k) continue;
+      // Ballon lent à ses pieds dans sa surface : il se baisse et le ramasse
+      if (this.inOwnBox(k, b.pos) && k.state === 'run' && b.vel.length() < 9 && b.pos.y < 1.2
+        && Math.hypot(b.pos.x - k.pos.x, b.pos.z - k.pos.z) < 0.85) {
+        this.give(k);
         return;
       }
+      const c = keeperContact(b, k);
+      if (!c) continue;
+      const shot = b.shotBy && b.shotBy.team !== k.team && b.lastTouch !== k;
+      if (c.catchable && this.inOwnBox(k, b.pos)) {
+        this.give(k);
+      } else {
+        keeperDeflect(b, c);
+        b.lastTouch = k;
+        k.timers.noPickup = 0.3;
+      }
+      if (shot) this.hud.banner('Arrêt !', k.name, 900);
+      b.shotBy = null;
+      return;
     }
   }
 
-  // Tacle glissé : le pied qui touche le ballon le fait sauter, même s'il est au pied d'un adversaire
+  // Tacle glissé : la jambe tendue est un vrai obstacle qui avance à la vitesse de la glissade. Si elle touche
+  // le ballon, elle le pousse (même s'il est au pied d'un adversaire).
   slideTackles() {
     const b = this.ball;
     for (const p of this.all) {
       if (p.state !== 'slide' || p.slideHit) continue;
       const f = p.forward(tmpV);
-      const d = Math.hypot(b.pos.x - (p.pos.x + f.x * 0.75), b.pos.z - (p.pos.z + f.z * 0.75));
-      if (d > PLAYER.slide.reach || b.pos.y > 0.6) continue;
+      const hit = capsuleHit(b.pos, p.pos.x + f.x * 0.2, 0.12, p.pos.z + f.z * 0.2, p.pos.x + f.x * 1.0, 0.12, p.pos.z + f.z * 1.0, 0.16);
+      if (!hit) continue;
       const o = b.owner;
       if (o && (o.team === p.team || b.held)) continue;  // pas de tacle sur un coéquipier ni sur un gardien qui tient le ballon
       if (o) {
@@ -613,53 +635,68 @@ export class Match {
         o.stun(0.55);
       }
       b.owner = null;
-      b.vel.set(f.x * 6.5 + (Math.random() - 0.5) * 2, 0.6, f.z * 6.5 + (Math.random() - 0.5) * 2);
+      bounceOff(b, hit, 0.5, 0.8, 0.4, p.vel);
       b.lastTouch = p;
       p.slideHit = true;
       p.timers.noPickup = 0.25;
     }
   }
 
-  // Tacle debout de l'IA (appelé par l'IA quand elle presse le porteur)
+  // Tacle debout de l'IA (appelé par l'IA quand elle presse le porteur) : il lance le pied vers le ballon.
+  // C'est le pied qui doit vraiment toucher le ballon (voir pokes) : rien n'est tiré au sort.
   tryPoke(p) {
     const b = this.ball, o = b.owner;
-    if (!o || o.team === p.team || b.held || p.pokeCool > 0) return false;
-    const f = p.forward(tmpV);
-    if (Math.hypot(b.pos.x - (p.pos.x + f.x * 0.4), b.pos.z - (p.pos.z + f.z * 0.4)) > PLAYER.poke.range) return false;
+    if (!o || o.team === p.team || b.held || p.pokeCool > 0 || p.poke || p.state !== 'run') return false;
     const d = p.team === 1 ? this.diff : DIFFICULTIES.normal;  // les adversaires suivent la difficulté
+    const dx = b.pos.x - p.pos.x, dz = b.pos.z - p.pos.z, dist = Math.hypot(dx, dz) || 1;
+    if (dist > d.pokeReach + 0.45) return false;
     p.pokeCool = d.pokeEvery;
+    p.poke = { t: 0, x: dx / dist, z: dz / dist, reach: d.pokeReach };
     p.touch();
-    if (Math.random() >= d.pokeChance) return false;
-    o.timers.noPickup = 0.6;
-    o.stun(0.35);
-    b.owner = null;
-    const ax = p.pos.x - b.pos.x, az = p.pos.z - b.pos.z, ad = Math.hypot(ax, az) || 1;
-    b.vel.set((ax / ad) * 2.5 + (Math.random() - 0.5) * 2, 0, (az / ad) * 2.5 + (Math.random() - 0.5) * 2);
-    b.lastTouch = p;
     return true;
   }
-
-  // Ballon libre qui heurte un joueur sans être contrôlé (trop rapide, trop haut) : il rebondit
-  ballBodies() {
+  // Pieds lancés : le pied part du joueur et va jusqu'à sa portée en 0,26 s. S'il touche le ballon, il le pousse.
+  pokes() {
     const b = this.ball;
-    if (b.held || b.pos.y > 1.9) return;
     for (const p of this.all) {
-      if (p === b.owner || (p.timers.noPickup > 0 && p === b.lastTouch) || p.timers.ghost > 0) continue;
-      const dx = b.pos.x - p.pos.x, dz = b.pos.z - p.pos.z, d = Math.hypot(dx, dz), min = PLAYER.radius * 0.8 + R;
-      if (d >= min || d < 1e-4) continue;
-      const nx = dx / d, nz = dz / d;
-      b.pos.x = p.pos.x + nx * min;
-      b.pos.z = p.pos.z + nz * min;
-      const vn = b.vel.x * nx + b.vel.z * nz;
-      if (vn < 0) {
-        b.vel.x = (b.vel.x - 1.5 * vn * nx) * 0.6;
-        b.vel.z = (b.vel.z - 1.5 * vn * nz) * 0.6;
+      const k = p.poke;
+      if (!k) continue;
+      const u = Math.min(1, k.t / PLAYER.poke.time), ext = 0.3 + k.reach * Math.sin(u * Math.PI);
+      const fx = p.pos.x + k.x * ext, fz = p.pos.z + k.z * ext;
+      const hit = capsuleHit(b.pos, fx, 0.11, fz, fx, 0.11, fz, 0.13);
+      if (hit && !b.held && !(b.owner && b.owner.team === p.team)) {
+        const o = b.owner;
+        // Ballon protégé : le pied du porteur est dessus (ou son corps est entre les deux) → le tacle bute dessus
+        if (o && (this.footDist(o) < 0.42 || shields(o, p.pos, fx, fz))) {
+          p.poke = null;
+          continue;
+        }
+        if (o) {
+          o.timers.noPickup = 0.5;
+          o.stun(0.3);
+        }
+        b.owner = null;
+        const sp = PLAYER.poke.speed * (u < 0.5 ? 1 : 0.3);  // le pied avance (début) ou revient (fin)
+        bounceOff(b, hit, 0.4, 0.7, 0.4, { x: p.vel.x + k.x * sp, y: 0, z: p.vel.z + k.z * sp });
+        b.lastTouch = p;
+        p.timers.noPickup = 0.15;
+        p.poke = null;
       }
-      b.lastTouch = p;
     }
   }
 
-  // Les joueurs ne se traversent pas (écartement doux, pour éviter qu'ils glissent les uns sur les autres)
+  // Ballon libre qui heurte un joueur sans être contrôlé (trop rapide, trop haut) : il rebondit sur son corps
+  ballBodies() {
+    const b = this.ball;
+    if (b.held || b.pos.y > 2.2) return;
+    for (const p of this.all) {
+      if (p.isKeeper || p === b.owner || (p.timers.noPickup > 0 && p === b.lastTouch)) continue;
+      const hit = playerHit(b.pos, p);
+      if (hit && bounceOff(b, hit, 0.35, 0.6, 0.4, p.vel)) b.lastTouch = p;
+    }
+  }
+
+  // Les joueurs ne se traversent pas : écartement doux, et ils ne continuent pas à se pousser
   separatePlayers(dt) {
     const all = this.all, min = PLAYER.radius * 2;
     for (let i = 0; i < all.length; i++) {
@@ -673,6 +710,14 @@ export class Match {
         a.pos.z -= nz * push;
         c.pos.x += nx * push;
         c.pos.z += nz * push;
+        // Contact entre deux corps : ils ne foncent plus l'un dans l'autre (choc mou, sans rebond)
+        const rv = (c.vel.x - a.vel.x) * nx + (c.vel.z - a.vel.z) * nz;
+        if (rv < 0) {
+          a.vel.x += nx * rv * 0.5;
+          a.vel.z += nz * rv * 0.5;
+          c.vel.x -= nx * rv * 0.5;
+          c.vel.z -= nz * rv * 0.5;
+        }
       }
     }
     for (const p of all) {  // pas plus loin que le bord du terrain (+ 4 m)
@@ -784,6 +829,13 @@ export class Match {
     this.shadows.setMatrixAt(this.all.length, m);
     this.shadows.instanceMatrix.needsUpdate = true;
   }
+}
+
+// Le corps du porteur o est-il entre le défenseur (a) et le point visé (x, z) ? (épaules et jambes : 0,3 m)
+function shields(o, a, x, z) {
+  const dx = x - a.x, dz = z - a.z, L2 = dx * dx + dz * dz || 1e-9;
+  const t = Math.max(0, Math.min(1, ((o.pos.x - a.x) * dx + (o.pos.z - a.z) * dz) / L2));
+  return Math.hypot(a.x + dx * t - o.pos.x, a.z + dz * t - o.pos.z) < 0.3 && t < 0.95;
 }
 
 // Un adversaire à moins de 1,6 m de la ligne de passe ?
