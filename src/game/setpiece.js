@@ -147,6 +147,7 @@ export class SetPiece {
     this.userDive = null;
     this.held = false;
     this.request = null;
+    this.guide = null;
     this.fitId++;
     this.ai = o.shooter === 1 ? { plan: penaltyPlan(), wait: 1.2, committed: false } : null;
     this.hint = o.shooter === 0
@@ -184,12 +185,12 @@ export class SetPiece {
   fitNow() {
     const q = this.request;
     if (!q || this.plan) return;
-    const { project, ray } = makeView(q.view);
-    this.fitDone(q.id, fitShot({ start: q.start, path: q.path, project, ray, goalX: q.goalX }));
+    const { project, ray, forward } = makeView(q.view);
+    this.fitDone(q.id, fitShot({ start: q.start, path: q.path, project, ray, goalX: q.goalX, forward }));
   }
   fitDone(id, result) {
     if (id !== this.fitId || !result || (this.phase !== 'runup' && this.phase !== 'strike')) return;
-    this.plan = { vel: result.vel, spin: result.spin, side: result.hit.z };
+    this.plan = { vel: result.vel, spin: result.spin, side: result.hit.z, guide: result.guide };
     if (this.onPlan) this.onPlan(result);
   }
 
@@ -287,8 +288,15 @@ export class SetPiece {
         // Petits pas (8 cm au plus) : un ballon rapide ne peut pas traverser un joueur entre deux images
         const n = Math.min(24, Math.max(1, Math.ceil((b.vel.length() * dt) / 0.08)));
         for (let i = 0; i < n && !this.held; i++) {
-          stepBall(b, dt / n);
-          this.collide();
+          const t = this.flightT - dt + (dt * (i + 1)) / n;
+          if (this.guide && this.followGuide(t)) {
+            const touched = this.touched.keeper || this.touched.wall;
+            this.collide();
+            if (this.held || touched !== (this.touched.keeper || this.touched.wall)) this.guide = null;  // choc : physique
+          } else {
+            stepBall(b, dt / n);
+            this.collide();
+          }
         }
       }
       if (!this.result) this.judge(prevX);
@@ -317,12 +325,33 @@ export class SetPiece {
     }
     b.lastTouch = this.kicker;
     this.kickSpeed = b.vel.length();
+    // Ton tir suit exactement ton trait : le ballon avance sur le chemin guidé jusqu'à la ligne de but (ou jusqu'à
+    // ce qu'il touche le mur ou le gardien), puis la physique normale reprend
+    this.guide = o.shooter === 0 && this.plan.guide ? { g: this.plan.guide, i: 0 } : null;
     this.kicked = true;
     this.phase = 'flight';
     this.flightT = 0;
     if (this.brain) this.brain.onKick();
     for (const w of this.wall) w.jumpAt = Math.random() < this.level.wallJump ? 0.05 + Math.random() * 0.12 : -1;
     if (this.onKick) this.onKick();
+  }
+
+  // Le ballon sur le chemin guidé à l'instant t (depuis la frappe). Renvoie false quand le chemin est fini : la
+  // physique reprend alors avec la vitesse que le ballon avait sur le chemin (les 30 derniers centimètres avant
+  // la ligne de but sont faits par la physique, pour que le but, les poteaux et le filet soient de vrais chocs).
+  followGuide(t) {
+    const G = this.guide, g = G.g, last = g.t.length - 1, b = this.ball;
+    while (G.i < last - 1 && g.t[G.i + 1] < t) G.i++;
+    const i = G.i, t0 = g.t[i], t1 = g.t[i + 1], k = t1 > t0 ? Math.min(1, Math.max(0, (t - t0) / (t1 - t0))) : 1;
+    const x = g.x[i] + (g.x[i + 1] - g.x[i]) * k, y = g.y[i] + (g.y[i + 1] - g.y[i]) * k, z = g.z[i] + (g.z[i + 1] - g.z[i]) * k;
+    const dt = Math.max(1e-4, t1 - t0);
+    b.vel.set((g.x[i + 1] - g.x[i]) / dt, (g.y[i + 1] - g.y[i]) / dt, (g.z[i + 1] - g.z[i]) / dt);
+    if (x >= PITCH.halfL - 0.3 || t >= g.t[last]) {
+      this.guide = null;
+      return false;
+    }
+    b.pos.set(x, y, z);
+    return true;
   }
 
   // Gardien debout : ses mains vont vers le ballon quand il arrive près de lui

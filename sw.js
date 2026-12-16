@@ -2,7 +2,7 @@
 // Stratégie « réseau d'abord » : avec internet, le jeu prend toujours la dernière version publiée (et en garde
 // une copie) ; sans internet, ou si le réseau est trop lent, il utilise la copie gardée.
 
-const CACHE = 'pile-poil-mma1.0-foot0.5';
+const CACHE = 'pile-poil-mma1.0-foot0.6';
 const FILES = [
   './', './index.html', './football.html', './css/style.css', './css/mma.css', './manifest.webmanifest', './lib/three.module.min.js',
   './src/mma/main.js', './src/mma/data.js', './src/mma/fighterModel.js', './src/mma/fighter.js', './src/mma/fight.js',

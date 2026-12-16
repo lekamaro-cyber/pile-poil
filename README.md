@@ -44,8 +44,32 @@ Clubs, maillots et panneaux sont inventés : aucun logo ni élément protégé.
 
 **Jouer et installer : https://lekamaro-cyber.github.io/pile-poil/**
 
-> Version 0.5 : **graphismes et physique refaits** (ombres en temps réel, joueurs arrondis, vraie physique du
-> ballon et des chocs). Depuis la 0.4 : coups francs et penalties au doigt ; match 11 contre 11 en bonus.
+> Version 0.6 : **le ballon suit exactement le trait dessiné au doigt**. Version 0.5 : graphismes et physique
+> refaits (ombres en temps réel, joueurs arrondis). Depuis la 0.4 : coups francs et penalties au doigt ; match
+> 11 contre 11 en bonus.
+
+## Nouveautés de la version 0.6 : le ballon suit exactement ton trait
+
+- Avant, le jeu cherchait la vraie frappe la plus proche de ton trait : le ballon faisait « à peu près » le même
+  chemin. Maintenant, **vu depuis la caméra du tir, le ballon passe exactement sur ton trait**, quelle que soit sa
+  forme : droit, grosse courbe, S, zigzag, cloche.
+- Comment : la frappe calculée donne au ballon sa vitesse, sa profondeur (loin ou près de la caméra) et son rythme ;
+  chaque point de son chemin est ensuite replacé sur la ligne de vue qui passe par ton trait.
+- Le ballon ne dépasse jamais la vitesse d'une vraie frappe (125 km/h) : un trait très tordu prend juste un peu
+  plus de temps.
+- **Mur et gardien restent de vrais obstacles** : si le ballon les touche sur son chemin, il rebondit et la
+  physique normale reprend. Les 30 derniers centimètres avant la ligne de but sont faits par la physique, pour que
+  le but, les poteaux et le filet soient de vrais chocs.
+- Ton trait reste affiché pendant que le ballon le suit (réglage « Trait pendant le tir », à la place des
+  pointillés jaunes de la trajectoire calculée).
+
+**Tests** (Chromium, vrais événements tactiles) :
+- 5 traits (droit, grosse courbe, S, zigzag, cloche) : le ballon reste à **0,24 pixel au plus** du trait affiché,
+  et termine dans le but ;
+- calcul en arrière-plan en temps réel (comme sur le téléphone) : le chemin arrive et le tir part ;
+- tirs dans le mur : rebonds de 5 à 11 m/s ;
+- séance de tirs au but complète jusqu'à la mort subite (10-9) et l'écran de fin ;
+- les 11 commandes du match marchent toujours ; le MMA et le mode hors ligne aussi ; aucune erreur.
 
 ## Nouveautés de la version 0.5 : graphismes et physique refaits (tout le jeu de foot)
 
@@ -296,6 +320,7 @@ Afficher » pendant un match.
 
 | Version | Nouveautés | Télécharger |
 | --- | --- | --- |
+| Foot 0.6 | Le ballon suit exactement le trait dessiné au doigt (vu depuis la caméra du tir) | LIEN_06 |
 | Foot 0.5 | Ombres en temps réel, pelouse en shader, joueurs arrondis ; vraie physique du ballon, des arrêts et des tacles | [ZIP 0.5](https://github.com/lekamaro-cyber/pile-poil/archive/cd02ca340fabc936039580a8aa7c3c6ef68dc633.zip) |
 | MMA 1.0 | Jeu de MMA : combat en cage, mode libre (10 niveaux), carrière vers le titre ; football en bonus | [ZIP MMA 1.0](https://github.com/lekamaro-cyber/pile-poil/archive/7ebc3bd948c54214e786bebd445e741875b679fc.zip) |
 | 0.4 | Coups francs et penalties au doigt (tracé de trajectoire, effet réaliste), tirs au but, entraînement libre ; match en bonus | [ZIP 0.4](https://github.com/lekamaro-cyber/pile-poil/archive/16b05d55d20ac826624cdba43df757710e3e2d5b.zip) |

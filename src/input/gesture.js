@@ -16,7 +16,8 @@ export class Gesture {
     this.id = null;
     this.pts = null;
     this.t0 = 0;
-    this.trails = [];         // lignes affichées : { pts, kind: 'finger' | 'fit', alpha, fade }
+    this.trails = [];         // lignes affichées : { pts, alpha, fade }
+    this.keepTrail = true;    // le trait reste affiché pendant le tir (le ballon le suit)
     this.onStroke = null;     // (points, durée en ms) : tracé terminé
     this.onSwipe = null;      // (dx, dy, durée en ms) : glissé terminé (dx, dy en pixels)
     this.onShort = null;      // tracé trop court
@@ -54,7 +55,7 @@ export class Gesture {
       const pts = this.pts, ms = performance.now() - this.t0, mode = this.mode;
       this.id = null;
       this.pts = null;
-      if (this.live) this.live.fade = 1.2;
+      if (this.live) this.live.fade = this.keepTrail && mode === 'draw' ? 0 : 1.2;
       this.live = null;
       this.dirty = true;
       if (e.type === 'pointercancel' || !pts) return;
@@ -84,10 +85,10 @@ export class Gesture {
     }
   }
 
-  // Trajectoire calculée (pointillés jaunes), affichée pendant l'élan du tireur
-  showFit(pts) {
-    this.trails = this.trails.filter((t) => t.kind !== 'fit');
-    if (pts && pts.length > 1) this.trails.push({ pts, kind: 'fit', alpha: 1, fade: 0 });
+  // Le trait tel que le ballon va le suivre (il part exactement du ballon), affiché pendant le tir
+  showTrail(pts) {
+    this.trails = this.trails.filter((t) => t.kind !== 'finger');
+    if (pts && pts.length > 1) this.trails.push({ pts, kind: 'finger', alpha: 1, fade: 0 });
     this.dirty = true;
   }
   fadeAll(time = 0.5) {
@@ -127,21 +128,12 @@ export class Gesture {
       g.beginPath();
       g.moveTo(t.pts[0][0], t.pts[0][1]);
       for (let i = 1; i < t.pts.length; i++) g.lineTo(t.pts[i][0], t.pts[i][1]);
-      if (t.kind === 'finger') {
-        g.setLineDash([]);
-        g.strokeStyle = 'rgba(8, 19, 31, 0.55)';
-        g.lineWidth = 9;
-        g.stroke();
-        g.strokeStyle = '#FFFFFF';
-        g.lineWidth = 5;
-        g.stroke();
-      } else {
-        g.setLineDash([3, 9]);
-        g.strokeStyle = '#FFE45C';
-        g.lineWidth = 4;
-        g.stroke();
-        g.setLineDash([]);
-      }
+      g.strokeStyle = 'rgba(8, 19, 31, 0.55)';
+      g.lineWidth = 9;
+      g.stroke();
+      g.strokeStyle = '#FFFFFF';
+      g.lineWidth = 5;
+      g.stroke();
     }
     g.globalAlpha = 1;
   }

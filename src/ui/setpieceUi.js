@@ -115,7 +115,7 @@ export class SetPieceUi {
     segRow(box, 'Tir', [['freekick', 'Coup franc'], ['penalty', 'Penalty']], s.trainKind, set('trainKind'));
     if (s.trainKind === 'freekick') segRow(box, 'Mur', [0, 1, 2, 3, 4, 5].map((n) => [n, String(n)]), s.trainWall, set('trainWall'));
     segRow(box, 'Gardien', [['none', 'Sans'], ...Object.entries(SET_LEVELS).map(([k, v]) => [k, v.label])], s.trainKeeper, set('trainKeeper'));
-    segRow(box, 'Trajectoire calculée', [[false, 'Masquer'], [true, 'Afficher']], s.showFit, set('showFit'));
+    segRow(box, 'Trait pendant le tir', [[false, 'Masquer'], [true, 'Afficher']], s.showFit, set('showFit'));
     $('spotBox').hidden = s.trainKind !== 'freekick';
     this.drawMap();
   }

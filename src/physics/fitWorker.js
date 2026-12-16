@@ -5,8 +5,8 @@ import { fitShot, makeView } from './trajectoryFit.js';
 self.onmessage = (e) => {
   const { id, start, path, view, goalX } = e.data;
   try {
-    const { project, ray } = makeView(view);
-    self.postMessage({ id, result: fitShot({ start, path, project, ray, goalX }) });
+    const { project, ray, forward } = makeView(view);
+    self.postMessage({ id, result: fitShot({ start, path, project, ray, goalX, forward }) });
   } catch (err) {
     self.postMessage({ id, error: String(err && err.message ? err.message : err) });
   }

@@ -1,7 +1,9 @@
-// Tir au doigt : le joueur dessine sur l'écran la trajectoire qu'il veut donner au ballon, et ce module cherche
-// la vraie frappe (vitesse, direction, effet) dont la trajectoire, vue par la caméra, ressemble le plus au tracé.
-// Le ballon suit ensuite la vraie physique (gravité, air, effet Magnus) : un tracé impossible (trop courbé, trop
-// lent…) donne la frappe réaliste la plus proche, pas une trajectoire truquée.
+// Tir au doigt : le joueur dessine sur l'écran la trajectoire qu'il veut donner au ballon.
+// 1. Ce module cherche d'abord la vraie frappe (vitesse, direction, effet) dont la trajectoire ressemble le plus
+//    au tracé : elle donne au ballon sa vitesse, sa profondeur (loin ou près de la caméra) et son rythme.
+// 2. Puis il construit le « chemin guidé » : chaque point de cette trajectoire est déplacé sur le rayon de la
+//    caméra qui passe par le point correspondant du tracé, à la même profondeur. Vu depuis la caméra du tir, le
+//    ballon suit donc exactement le trait dessiné (demande de l'utilisateur), sans rien perdre de son élan.
 // Ce module n'utilise pas Three.js : la caméra arrive sous forme de deux fonctions (project et ray).
 import { BALL, SHOT, SPIN } from '../config.js';
 import { simulate } from './ballPhysics.js';
@@ -35,7 +37,7 @@ export function makeView({ pv, ipv, pos, w, h }) {
     dz /= L;
     return { o: { x: pos.x, y: pos.y, z: pos.z }, d: { x: dx, y: dy, z: dz } };
   };
-  return { project, ray };
+  return { project, ray, forward: ray(w / 2, h / 2).d };
 }
 
 // ---------- Outils sur les lignes dessinées (tableaux de [x, y] en pixels) ----------
@@ -164,8 +166,9 @@ export function solveAim(start, target, speed, side = 0, top = 0, guess = null) 
 // ---------- Le tracé au doigt → la frappe ----------
 // start : position du ballon {x, y, z} ; path : points du doigt [[x, y], …] en pixels ;
 // project(x, y, z, out) : écrit dans out = [x, y] la position à l'écran (renvoie false si derrière la caméra) ;
-// ray(x, y) : { o, d } rayon de la caméra qui passe par ce pixel ; goalX : ligne de but visée (le tir va vers +x).
-export function fitShot({ start, path, project, ray, goalX }) {
+// ray(x, y) : { o, d } rayon de la caméra qui passe par ce pixel ; goalX : ligne de but visée (le tir va vers +x) ;
+// forward : direction dans laquelle regarde la caméra (pour le chemin guidé).
+export function fitShot({ start, path, project, ray, goalX, forward }) {
   const b = [0, 0];
   project(start.x, start.y, start.z, b);
   const drawn = resample(anchor(smoothPath(path), b[0], b[1]), N);
@@ -254,11 +257,87 @@ export function fitShot({ start, path, project, ray, goalX }) {
   launch(q, vel, spin);
   trace(q);
   const screen = sim.map((s) => [s[0], s[1]]);
+  const line = anchor(smoothPath(path), b[0], b[1]);
   return {
-    q, cost: best.c, target, screen, drawn,
+    q, cost: best.c, target, screen, drawn, line,
     vel: { x: vel.x, y: vel.y, z: vel.z }, spin: { x: spin.x, y: spin.y, z: spin.z },
     hit: crossing(start, vel, spin, goalX),
+    guide: buildGuide(start, q, line, project, ray, goalX, forward),
   };
+}
+
+// Chemin guidé : la trajectoire de la frappe (temps et profondeur) recalée sur le trait dessiné.
+// line : le trait (déjà parti du ballon). Renvoie { t, x, y, z } (tableaux) : position du ballon à chaque instant,
+// jusqu'à la ligne de but.
+// forward : direction dans laquelle regarde la caméra.
+export function buildGuide(start, q, line, project, ray, goalX, forward) {
+  const vel = { x: 0, y: 0, z: 0 }, spin = { x: 0, y: 0, z: 0 }, scr = [0, 0];
+  launch(q, vel, spin);
+  const P = [[start.x, start.y, start.z, 0]];
+  let px = start.x, py = start.y, pz = start.z, pt = 0;
+  simulate(start, vel, spin, H, MAX_T, (x, y, z, t) => {
+    if (x >= goalX) {  // dernier point : pile sur la ligne de but
+      const k = (goalX - px) / ((x - px) || 1e-9);
+      P.push([goalX, py + (y - py) * k, pz + (z - pz) * k, pt + (t - pt) * k]);
+      return true;
+    }
+    P.push([x, y, z, t]);
+    px = x; py = y; pz = z; pt = t;
+    return false;
+  });
+  // Longueur parcourue à l'écran par la frappe calculée (de 0 à 1)
+  const S = P.map((p) => (project(p[0], p[1], p[2], scr) ? [scr[0], scr[1]] : null));
+  const u = [0];
+  for (let i = 1; i < P.length; i++) {
+    const a = S[i - 1], c = S[i];
+    u.push(u[i - 1] + (a && c ? Math.hypot(c[0] - a[0], c[1] - a[1]) : 0));
+  }
+  const total = u[u.length - 1] || 1;
+  // Le trait, découpé finement, et sa longueur cumulée
+  const D = resample(line, 400), du = [0];
+  for (let i = 1; i < D.length; i++) du.push(du[i - 1] + Math.hypot(D[i][0] - D[i - 1][0], D[i][1] - D[i - 1][1]));
+  const dTotal = du[du.length - 1] || 1;
+  const at = (f) => {  // point du trait à la fraction f de sa longueur
+    const want = f * dTotal;
+    let lo = 0, hi = du.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (du[mid] < want) lo = mid;
+      else hi = mid;
+    }
+    const k = du[hi] > du[lo] ? (want - du[lo]) / (du[hi] - du[lo]) : 0;
+    return [D[lo][0] + (D[hi][0] - D[lo][0]) * k, D[lo][1] + (D[hi][1] - D[lo][1]) * k];
+  };
+  const c = ray(D[0][0], D[0][1]).o, center = forward;
+  const n = P.length, t = new Float32Array(n), X = new Float32Array(n), Y = new Float32Array(n), Z = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const p = P[i];
+    // Profondeur de la frappe calculée, le long de l'axe de la caméra
+    const depth = (p[0] - c.x) * center.x + (p[1] - c.y) * center.y + (p[2] - c.z) * center.z;
+    const d = at(Math.min(1, u[i] / total)), r = ray(d[0], d[1]).d;
+    const cos = r.x * center.x + r.y * center.y + r.z * center.z;
+    let k = depth / Math.max(1e-3, cos);
+    let x = c.x + r.x * k, y = c.y + r.y * k, z = c.z + r.z * k;
+    if (y < BALL.radius && r.y < -1e-4) {  // sous la pelouse : on reste sur le même rayon, posé au sol
+      k = (BALL.radius - c.y) / r.y;
+      x = c.x + r.x * k;
+      y = BALL.radius;
+      z = c.z + r.z * k;
+    }
+    t[i] = p[3];
+    X[i] = i === 0 ? start.x : x;
+    Y[i] = i === 0 ? start.y : Math.max(BALL.radius, y);
+    Z[i] = i === 0 ? start.z : z;
+  }
+  // Un trait très tordu allonge le chemin : le ballon ne dépasse jamais la vitesse d'une vraie frappe (il met
+  // alors un peu plus de temps), il garde exactement la même forme.
+  const vmax = LIMITS.maxSpeed + 2;
+  for (let i = 1, shift = 0; i < n; i++) {
+    const dt = t[i] + shift - t[i - 1], dist = Math.hypot(X[i] - X[i - 1], Y[i] - Y[i - 1], Z[i] - Z[i - 1]);
+    if (dist > vmax * dt) shift += dist / vmax - dt;
+    t[i] += shift;
+  }
+  return { t, x: X, y: Y, z: Z };
 }
 
 // Méthode du simplexe (Nelder-Mead) : cherche le minimum de f sans dérivées

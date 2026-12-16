@@ -26,7 +26,10 @@ trajectoire, effet réaliste, modes tirs au but + entraînement libre ; `src/gam
 (`src/world/lighting.js`, options `shadows`/`tone` de `createRenderer`, le MMA garde le rendu simple), pelouse en
 shader, joueurs arrondis ; vraie physique demandée par l'utilisateur : ballon qui tourne (frottement au rebond et
 au roulement), arrêts et tacles = chocs de gélules (`src/physics/bodies.js`), aucun tirage au sort pour les arrêts
-ni les tacles. Ancienne feuille de route du match (en pause) :
+ni les tacles. **Foot 0.6** : demande de l'utilisateur, le ballon suit EXACTEMENT le trait dessiné (pas une
+trajectoire approchée) : `buildGuide` (trajectoryFit.js) recale la frappe calculée sur les rayons de la caméra qui
+passent par le trait ; `followGuide` (setpiece.js) ; la physique reprend au contact du mur ou du gardien et pour
+les 30 derniers cm avant la ligne de but. Ancienne feuille de route du match (en pause) :
 2. vrai match (durée, mi-temps), IA offensive et défensive collective, gardiens (les difficultés existent déjà) ;
 3. animations, collisions, règles (fautes, coups francs, penalties, hors-jeu, cartons, remplacements, vraies remises
    en jeu), statistiques ;

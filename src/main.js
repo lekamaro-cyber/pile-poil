@@ -81,10 +81,10 @@ const RESULT_TEXT = {
   goal: 'BUT !', saved: 'Arrêt du gardien', wall: 'Dans le mur', post: 'Sur le poteau', wide: 'À côté',
   over: 'Au-dessus', short: 'Trop court', stopped: 'Contré',
 };
+// Le trait reste affiché pendant le tir (réglage « Trait pendant le tir ») : le ballon le suit exactement
 sp.onPlan = (r) => {
-  if (settings.showFit) gesture.showFit(r.screen);
+  if (settings.showFit) gesture.showTrail(r.line);
 };
-sp.onKick = () => gesture.fadeAll(0.7);
 sp.onResult = (r) => {
   let title = RESULT_TEXT[r.how] || '', sub = `${r.speed} km/h`;
   if (r.shooter === 1) {  // tu étais le gardien
@@ -94,6 +94,7 @@ sp.onResult = (r) => {
     sub += ' · rentré après le poteau';
   }
   hud.banner(title, sub, 1800);
+  gesture.fadeAll(0.8);
   if (game === 'training') training.onResult(r);
   else if (game === 'shootout') shootout.onResult(r);
 };
@@ -245,6 +246,7 @@ function stepGame(dt, poll = true) {
 }
 // Gestes permis selon le moment : tracer quand tu dois tirer, glisser quand tu es gardien
 function gestureState() {
+  gesture.keepTrail = !!settings.showFit;
   if (mode !== 'play' || game === 'match' || !game) return;
   const yourShot = sp.opts && sp.opts.shooter === 0 && sp.phase === 'aim';
   const yourSave = sp.opts && sp.opts.shooter === 1 && !sp.userDive && sp.phase !== 'done' && sp.phase !== 'idle';
