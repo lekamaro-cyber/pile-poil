@@ -320,7 +320,7 @@ Afficher » pendant un match.
 
 | Version | Nouveautés | Télécharger |
 | --- | --- | --- |
-| Foot 0.6 | Le ballon suit exactement le trait dessiné au doigt (vu depuis la caméra du tir) | LIEN_06 |
+| Foot 0.6 | Le ballon suit exactement le trait dessiné au doigt (vu depuis la caméra du tir) | [ZIP 0.6](https://github.com/lekamaro-cyber/pile-poil/archive/da278c5395a7aabf86684cc6d47070d908fbc3c1.zip) |
 | Foot 0.5 | Ombres en temps réel, pelouse en shader, joueurs arrondis ; vraie physique du ballon, des arrêts et des tacles | [ZIP 0.5](https://github.com/lekamaro-cyber/pile-poil/archive/cd02ca340fabc936039580a8aa7c3c6ef68dc633.zip) |
 | MMA 1.0 | Jeu de MMA : combat en cage, mode libre (10 niveaux), carrière vers le titre ; football en bonus | [ZIP MMA 1.0](https://github.com/lekamaro-cyber/pile-poil/archive/7ebc3bd948c54214e786bebd445e741875b679fc.zip) |
 | 0.4 | Coups francs et penalties au doigt (tracé de trajectoire, effet réaliste), tirs au but, entraînement libre ; match en bonus | [ZIP 0.4](https://github.com/lekamaro-cyber/pile-poil/archive/16b05d55d20ac826624cdba43df757710e3e2d5b.zip) |
