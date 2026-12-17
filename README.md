@@ -326,7 +326,7 @@ Afficher » pendant un match.
 
 | Version | Nouveautés | Télécharger |
 | --- | --- | --- |
-| Foot 0.6.1 | Trait jaune et fin, effacé dès la frappe : on voit bien le ballon | LIEN_061 |
+| Foot 0.6.1 | Trait jaune et fin, effacé dès la frappe : on voit bien le ballon | [ZIP 0.6.1](https://github.com/lekamaro-cyber/pile-poil/archive/cb1df451c5b62aead7b41e868ce658a01d34143c.zip) |
 | Foot 0.6 | Le ballon suit exactement le trait dessiné au doigt (vu depuis la caméra du tir) | [ZIP 0.6](https://github.com/lekamaro-cyber/pile-poil/archive/da278c5395a7aabf86684cc6d47070d908fbc3c1.zip) |
 | Foot 0.5 | Ombres en temps réel, pelouse en shader, joueurs arrondis ; vraie physique du ballon, des arrêts et des tacles | [ZIP 0.5](https://github.com/lekamaro-cyber/pile-poil/archive/cd02ca340fabc936039580a8aa7c3c6ef68dc633.zip) |
 | MMA 1.0 | Jeu de MMA : combat en cage, mode libre (10 niveaux), carrière vers le titre ; football en bonus | [ZIP MMA 1.0](https://github.com/lekamaro-cyber/pile-poil/archive/7ebc3bd948c54214e786bebd445e741875b679fc.zip) |
