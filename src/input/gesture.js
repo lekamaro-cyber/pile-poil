@@ -128,11 +128,11 @@ export class Gesture {
       g.beginPath();
       g.moveTo(t.pts[0][0], t.pts[0][1]);
       for (let i = 1; i < t.pts.length; i++) g.lineTo(t.pts[i][0], t.pts[i][1]);
-      g.strokeStyle = 'rgba(8, 19, 31, 0.55)';
-      g.lineWidth = 9;
+      g.strokeStyle = 'rgba(8, 19, 31, 0.45)';  // trait jaune fin : il ne se confond pas avec le ballon blanc
+      g.lineWidth = 6;
       g.stroke();
-      g.strokeStyle = '#FFFFFF';
-      g.lineWidth = 5;
+      g.strokeStyle = '#FFE45C';
+      g.lineWidth = 3;
       g.stroke();
     }
     g.globalAlpha = 1;

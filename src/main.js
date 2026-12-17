@@ -81,10 +81,12 @@ const RESULT_TEXT = {
   goal: 'BUT !', saved: 'Arrêt du gardien', wall: 'Dans le mur', post: 'Sur le poteau', wide: 'À côté',
   over: 'Au-dessus', short: 'Trop court', stopped: 'Contré',
 };
-// Le trait reste affiché pendant le tir (réglage « Trait pendant le tir ») : le ballon le suit exactement
+// Le trait reste affiché pendant l'élan du tireur (réglage « Trait avant la frappe ») : le ballon le suivra
 sp.onPlan = (r) => {
   if (settings.showFit) gesture.showTrail(r.line);
 };
+// Le ballon part : le trait s'efface aussitôt, pour qu'on voie bien le ballon qui le suit
+sp.onKick = () => gesture.fadeAll(0.2);
 sp.onResult = (r) => {
   let title = RESULT_TEXT[r.how] || '', sub = `${r.speed} km/h`;
   if (r.shooter === 1) {  // tu étais le gardien

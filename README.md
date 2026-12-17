@@ -48,6 +48,12 @@ Clubs, maillots et panneaux sont inventés : aucun logo ni élément protégé.
 > refaits (ombres en temps réel, joueurs arrondis). Depuis la 0.4 : coups francs et penalties au doigt ; match
 > 11 contre 11 en bonus.
 
+## Correctif 0.6.1 : on voit bien le ballon
+
+- Le trait est maintenant **jaune et fin** (il n'est plus blanc comme le ballon).
+- Il s'**efface dès que le ballon part** : le ballon, qui suit exactement le trait, n'est plus caché dessous.
+- Le réglage s'appelle « Trait avant la frappe » (le trait reste affiché pendant l'élan du tireur).
+
 ## Nouveautés de la version 0.6 : le ballon suit exactement ton trait
 
 - Avant, le jeu cherchait la vraie frappe la plus proche de ton trait : le ballon faisait « à peu près » le même
@@ -320,6 +326,7 @@ Afficher » pendant un match.
 
 | Version | Nouveautés | Télécharger |
 | --- | --- | --- |
+| Foot 0.6.1 | Trait jaune et fin, effacé dès la frappe : on voit bien le ballon | LIEN_061 |
 | Foot 0.6 | Le ballon suit exactement le trait dessiné au doigt (vu depuis la caméra du tir) | [ZIP 0.6](https://github.com/lekamaro-cyber/pile-poil/archive/da278c5395a7aabf86684cc6d47070d908fbc3c1.zip) |
 | Foot 0.5 | Ombres en temps réel, pelouse en shader, joueurs arrondis ; vraie physique du ballon, des arrêts et des tacles | [ZIP 0.5](https://github.com/lekamaro-cyber/pile-poil/archive/cd02ca340fabc936039580a8aa7c3c6ef68dc633.zip) |
 | MMA 1.0 | Jeu de MMA : combat en cage, mode libre (10 niveaux), carrière vers le titre ; football en bonus | [ZIP MMA 1.0](https://github.com/lekamaro-cyber/pile-poil/archive/7ebc3bd948c54214e786bebd445e741875b679fc.zip) |

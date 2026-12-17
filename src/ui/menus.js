@@ -53,7 +53,7 @@ export class Menus {
     for (const box of [$('menuSettings'), $('pauseSettings')]) {
       box.textContent = '';
       this.row(box, 'Difficulté', 'difficulty', Object.entries(DIFFICULTIES).map(([k, v]) => [k, v.label]));
-      this.row(box, 'Trait pendant le tir', 'showFit', [[false, 'Masquer'], [true, 'Afficher']]);
+      this.row(box, 'Trait avant la frappe', 'showFit', [[false, 'Masquer'], [true, 'Afficher']]);
       this.row(box, 'Caméra (match)', 'camera', Object.entries(CAMERA_PRESETS).map(([k, v]) => [k, v.label]));
       this.row(box, 'Mini-carte (match)', 'radar', [[false, 'Masquer'], [true, 'Afficher']]);
       this.row(box, 'Qualité', 'quality', Object.entries(QUALITY).map(([k, v]) => [k, v.label]));
